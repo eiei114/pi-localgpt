@@ -23,6 +23,46 @@ test("extractMemoryGetSlice normalizes upstream slice payload", () => {
   assert.equal(slice?.endLine, 11);
 });
 
+test("extractMemoryGetSlice decodes JSON in MCP text blocks and ignores non-text blocks", () => {
+  const slice = extractMemoryGetSlice({
+    content: [
+      { type: "image", data: "AA==", mimeType: "image/png", text: "not part of the JSON" },
+      {
+        type: "text",
+        text: JSON.stringify({
+          path: "design-log/notes.md",
+          content: "line ten\nline eleven",
+          start_line: 10,
+          end_line: 11,
+        }),
+      },
+    ],
+  }, "fallback.md");
+
+  assert.deepEqual(slice, {
+    path: "design-log/notes.md",
+    content: "line ten\nline eleven",
+    startLine: 10,
+    endLine: 11,
+  });
+});
+
+test("extractMemoryGetSlice uses a fallback path and counts lines in plain MCP text", () => {
+  const slice = extractMemoryGetSlice({
+    content: [
+      { type: "text", text: "line one\r\nline two" },
+      { type: "text", text: "line three" },
+    ],
+  }, "fallback.md");
+
+  assert.deepEqual(slice, {
+    path: "fallback.md",
+    content: "line one\r\nline two\nline three",
+    startLine: 1,
+    endLine: 3,
+  });
+});
+
 test("formatMemoryGetSlice truncates long output for agent context", () => {
   const slice = {
     path: "DESIGN-LOG.md",
