@@ -76,8 +76,8 @@ test("formatMemorySearchUnavailable includes status-style hints", () => {
   assert.match(text, /Create the workspace directory/);
 });
 
-test("runMemorySearch returns hybrid hits when workspace and gen are ready", async () => {
-  const result = await runMemorySearch("rust", {
+function runReadyMemorySearch(callTool) {
+  return runMemorySearch("rust", {
     inspectLocal: async () => ({
       ok: true,
       searchMode: "keyword",
@@ -102,15 +102,87 @@ test("runMemorySearch returns hybrid hits when workspace and gen are ready", asy
       tools: [{ name: "memory_search" }],
       hints: [],
     }),
-    callTool: async (_tool, args) => ({
-      results: [{ id: "mem_1", snippet: `matched ${args.query}` }],
-    }),
+    callTool,
   });
+}
+
+test("runMemorySearch returns hybrid hits when workspace and gen are ready", async () => {
+  const result = await runReadyMemorySearch(async (_tool, args) => ({
+    results: [{ id: "mem_1", snippet: `matched ${args.query}` }],
+  }));
 
   assert.equal(result.ok, true);
   assert.equal(result.searchMode, "hybrid");
   assert.equal(result.hits.length, 1);
   assert.match(result.text, /matched rust/);
+});
+
+test("runMemorySearch preserves MCP JSON hit order and ignores non-text blocks", async () => {
+  const first = {
+    id: "mem_2",
+    path: "DESIGN-LOG.md",
+    snippet: "Use Rust for the relay.",
+    score: 0.35,
+    lineStart: 7,
+    lineEnd: 9,
+    matches: ["Rust", 42],
+  };
+  const second = {
+    id: "mem_1",
+    file: "design-log/notes.md",
+    content: "Rust supports the client too.",
+    score: 0.92,
+    line_start: 14,
+    line_end: 14,
+    matches: ["client"],
+  };
+  const result = await runReadyMemorySearch(async () => ({
+    content: [
+      { type: "text", text: `{"results":[${JSON.stringify(first)},` },
+      { type: "image", mimeType: "image/png", data: "AA==", text: '{"id":"ignored"},' },
+      { type: "text", text: `${JSON.stringify(second)}]}` },
+    ],
+  }));
+
+  assert.equal(result.ok, true);
+  assert.equal(result.searchMode, "hybrid");
+  assert.deepEqual(result.hits, [
+    {
+      id: "mem_2",
+      file: "DESIGN-LOG.md",
+      content: "Use Rust for the relay.",
+      score: 0.35,
+      line_start: 7,
+      line_end: 9,
+      matches: ["Rust"],
+    },
+    second,
+  ]);
+});
+
+test("runMemorySearch renders MCP plaintext as a single readable hit", async () => {
+  const result = await runReadyMemorySearch(async () => ({
+    content: [
+      { type: "text", text: "  Rust relay notes:" },
+      { type: "text", text: "Use the hybrid index.  " },
+    ],
+  }));
+
+  assert.equal(result.ok, true);
+  assert.equal(result.searchMode, "hybrid");
+  assert.deepEqual(result.hits, [{ content: "Rust relay notes:\nUse the hybrid index." }]);
+  assert.equal(result.text, 'LocalGPT memory search (hybrid) for "rust":\n\n## hit\nRust relay notes:\nUse the hybrid index.');
+});
+
+test("runMemorySearch succeeds with no hits when MCP content has no text blocks", async () => {
+  const result = await runReadyMemorySearch(async () => ({
+    content: [{ type: "image", mimeType: "image/png", data: "AA==", text: "Not a text block" }],
+  }));
+
+  assert.equal(result.ok, true);
+  assert.equal(result.searchMode, "hybrid");
+  assert.deepEqual(result.hits, []);
+  assert.equal(result.text, 'No memory hits for "rust" in LocalGPT workspace.');
 });
 
 test("runMemorySearch surfaces status-style hint when binary is missing", async () => {
