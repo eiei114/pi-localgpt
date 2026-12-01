@@ -12,6 +12,8 @@
  *   iteration still produces a useful, recallable memory entry.
  */
 
+import { safeEnd } from "./truncate-text.ts";
+
 export const MEMORY_WORLDBUILD_DEFAULT_MAX_CHARS = 4_000;
 export const MEMORY_WORLDBUILD_DEFAULT_EXCERPT_CHARS = 480;
 
@@ -121,8 +123,11 @@ function truncateExcerpt(text: string, maxChars: number): { text: string; trunca
   if (maxChars <= 1) return { text: "", truncated: true };
   const ellipsis = "…";
   const limit = maxChars - ellipsis.length;
-  if (limit <= 0) return { text: trimmed.slice(0, maxChars), truncated: true };
-  return { text: `${trimmed.slice(0, limit).trimEnd()}${ellipsis}`, truncated: true };
+  if (limit <= 0) return { text: trimmed.slice(0, safeEnd(trimmed, maxChars)), truncated: true };
+  // Cut at a code-point boundary so an emoji at the cutoff is dropped whole
+  // instead of leaving a lone surrogate that serializes as U+FFFD.
+  const contentEnd = safeEnd(trimmed, limit);
+  return { text: `${trimmed.slice(0, contentEnd).trimEnd()}${ellipsis}`, truncated: true };
 }
 
 function buildStructuralFingerprint(record: Record<string, unknown>): string {

@@ -6,8 +6,14 @@ function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
-/** Largest end index <= `end` that does not split a surrogate pair of `value`. */
-function safeEnd(value: string, end: number): number {
+/**
+ * Largest end index <= `end` that does not split a surrogate pair of `value`.
+ *
+ * Exported so other truncation helpers (e.g. `truncateExcerpt` in
+ * `lib/memory-worldgen-save.ts`) can share one code-point boundary rule instead
+ * of keeping private `slice` copies that can cut an emoji in half.
+ */
+export function safeEnd(value: string, end: number): number {
   if (end <= 0) return 0;
   if (end >= value.length) return value.length;
   if (isHighSurrogate(value.charCodeAt(end - 1)) && isLowSurrogate(value.charCodeAt(end))) return end - 1;
