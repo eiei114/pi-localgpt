@@ -29,6 +29,83 @@ test("summarizeWorldgenArtifact truncates long strings with ellipsis", () => {
   assert.ok(excerpt.endsWith("…"));
 });
 
+// ── truncateExcerpt code-point safety (DOT-4536) ─────────────────────
+
+const EMOJI = "\u{1F600}";
+
+function hasUnpairedSurrogate(text) {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      i++;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+test("summarizeWorldgenArtifact never returns an unpaired surrogate for caps 1..12", () => {
+  const emojiText = "ab" + EMOJI.repeat(3);
+
+  for (let maxChars = 1; maxChars <= 12; maxChars++) {
+    const excerpt = summarizeWorldgenArtifact(emojiText, maxChars);
+    assert.equal(hasUnpairedSurrogate(excerpt), false, `unpaired surrogate at maxChars=${maxChars}`);
+    assert.ok(excerpt.length <= maxChars, `length ${excerpt.length} > ${maxChars}`);
+    // UTF-8 / JSON round-trip must not degrade into U+FFFD.
+    assert.equal(JSON.parse(JSON.stringify(excerpt)), excerpt);
+  }
+});
+
+test("summarizeWorldgenArtifact keeps ellipsis and truncated contract on emoji input", () => {
+  const emojiText = "ab" + EMOJI.repeat(3);
+
+  // Emoji-safe cutoff: a cap that would split the pair drops it whole and
+  // keeps the same `…` marker instead of emitting a lone high surrogate.
+  assert.equal(summarizeWorldgenArtifact(emojiText, 4), "ab…");
+  assert.equal(summarizeWorldgenArtifact(emojiText, 5), "ab" + EMOJI + "…");
+  assert.equal(summarizeWorldgenArtifact(emojiText, 6), "ab" + EMOJI + "…");
+  // Short input is returned unchanged and is not flagged as truncated.
+  assert.equal(summarizeWorldgenArtifact("ab" + EMOJI, 6), "ab" + EMOJI);
+});
+
+test("summarizeWorldgenArtifact structural fingerprint cap stays surrogate-safe", () => {
+  const emojiRecord = { ["desc" + EMOJI.repeat(3)]: EMOJI, other: 7, list: [EMOJI] };
+
+  for (let maxChars = 1; maxChars <= 12; maxChars++) {
+    const excerpt = summarizeWorldgenArtifact(emojiRecord, maxChars);
+    assert.equal(hasUnpairedSurrogate(excerpt), false, `unpaired surrogate at maxChars=${maxChars}`);
+    assert.ok(excerpt.length <= maxChars, `length ${excerpt.length} > ${maxChars}`);
+  }
+});
+
+test("composeMemoryWorldgenContent hard cap stays surrogate-safe", () => {
+  const rationale = EMOJI.repeat(400);
+  const sections = [{ kind: "plan", excerpt: EMOJI.repeat(120) }];
+
+  for (let maxChars = 1; maxChars <= 12; maxChars++) {
+    const { content } = composeMemoryWorldgenContent(rationale, sections, ["harbor"], [], maxChars);
+    assert.equal(hasUnpairedSurrogate(content), false, `unpaired surrogate at maxChars=${maxChars}`);
+    assert.ok(content.length <= maxChars, `length ${content.length} > ${maxChars}`);
+  }
+});
+
+test("prepareMemoryWorldgenSave keeps rationale truncation surrogate-safe", () => {
+  const prepared = prepareMemoryWorldgenSave({
+    rationale: "ab" + EMOJI.repeat(600),
+    summary: "Harbor chokepoint rationale",
+    references: { plan: "harbor layout" },
+    max_chars: 256,
+  });
+
+  assert.equal(hasUnpairedSurrogate(prepared.content), false);
+  assert.ok(prepared.content.length <= 256, `content length ${prepared.content.length} > 256`);
+  assert.equal(prepared.truncated, true);
+  assert.match(prepared.content, /worldgen:plan/);
+});
+
 test("summarizeWorldgenArtifact pulls description and region count from plan object", () => {
   const excerpt = summarizeWorldgenArtifact({
     description: "Harbor district with warehouses",

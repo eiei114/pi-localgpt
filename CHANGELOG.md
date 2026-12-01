@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Make the WorldGen memory excerpt cutoff code-point safe: `truncateExcerpt` in `lib/memory-worldgen-save.ts` now shares `truncate-text.ts`'s `safeEnd` boundary check, so a plan/scene/rationale excerpt ending on an emoji no longer keeps a lone high surrogate that serializes as U+FFFD, while the `…` marker, `maxChars` bound and `truncated` flag stay unchanged (DOT-4536).
 - Skip input prompts for LocalGPT search, remember, and remember-worldgen commands when Pi has no UI. Inline arguments still work (DOT-4155).
 
 ## [0.10.19] - 2026-11-16
