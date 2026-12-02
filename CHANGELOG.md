@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Make the `gen_plan_layout` planning-description cutoff code-point safe: `truncateGenPlanDescription` in `lib/truncate-description.ts` now shares `truncate-text.ts`'s `safeEnd` boundary check on both the suffix branch and the `max_chars <= 33` fallback, so a vault-note or Roblox-trend description ending on an emoji no longer sends a lone surrogate over MCP, while the `[truncated for gen_plan_layout]` suffix, `trimEnd()`, `maxChars` bound and `truncated` flag stay unchanged (DOT-4612).
 - Make the WorldGen memory excerpt cutoff code-point safe: `truncateExcerpt` in `lib/memory-worldgen-save.ts` now shares `truncate-text.ts`'s `safeEnd` boundary check, so a plan/scene/rationale excerpt ending on an emoji no longer keeps a lone high surrogate that serializes as U+FFFD, while the `…` marker, `maxChars` bound and `truncated` flag stay unchanged (DOT-4536).
 - Skip input prompts for LocalGPT search, remember, and remember-worldgen commands when Pi has no UI. Inline arguments still work (DOT-4155).
 
