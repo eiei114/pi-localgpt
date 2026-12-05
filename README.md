@@ -233,13 +233,13 @@ Roblox trend summaries: [`docs/roblox-trend-prototype.md`](docs/roblox-trend-pro
 
 ### Timeouts
 
-Every 1-shot MCP call is bounded by a timeout, resolved in this order:
+A 1-shot MCP call waits on two responses — the `initialize` handshake and the tool request — and each wait gets its own timer, so a timeout below bounds each wait rather than the whole call (a call that stalls on both can take up to about twice the value before it fails). The value is resolved in this order:
 
 1. An explicit per-call `timeoutMs` in milliseconds — accepted by `localgpt_gen_call`, `localgpt_gen_blockout`, `localgpt_gen_refine`, and `localgpt_gen_regenerate`
 2. The `LOCALGPT_GEN_TIMEOUT_MS` environment variable
 3. The built-in default: 30000 ms (30 s)
 
-Invalid env values (`0`, leading zeros such as `030000`, or non-integers) fall back to the 30000 ms default. `timeoutMs` applies to a single call only; the env var applies to every call in the session. If the Bevy relay is slow, raise the bound, e.g. `LOCALGPT_GEN_TIMEOUT_MS=120000`.
+Invalid env values (`0`, leading zeros such as `030000`, or non-integers) fall back to the 30000 ms default. `timeoutMs` applies to a single call only; the env var applies to every call in the session. If the Bevy relay is slow, raise the value, e.g. `LOCALGPT_GEN_TIMEOUT_MS=120000`.
 
 ## Development
 
