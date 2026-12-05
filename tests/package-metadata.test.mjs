@@ -109,6 +109,9 @@ test("README Tools tables document every genToolMeta tool", () => {
   assert.notEqual(start, -1, "genToolMeta array not found in extensions/index.ts");
   const end = extensionSource.indexOf("];", start);
   assert.notEqual(end, -1, "genToolMeta array is not closed in extensions/index.ts");
+  // The `\x7b` / `\x22` escapes keep this regex literal brace-free: the reader in
+  // scripts/count-node-test-cases.mjs does not skip regex literals, so a raw `{`
+  // inside one hides the top-level `test(` calls declared after it.
   const names = [
     ...extensionSource.slice(start, end).matchAll(/\x7b name: \x22([^\x22]+)\x22/g),
   ].map((match) => match[1]);
