@@ -4,6 +4,7 @@
 
 ### Added
 
+- Document the eight previously undocumented `genToolMeta` tools in the README `## Tools` tables: new rows for `localgpt_export_prompt_pack`, `localgpt_gen_template` and `localgpt_gen_list_templates`, and suffix-row purposes that name what `_load`, `_clear`, `_redo`, `_delete` and `_role` do. `tests/package-metadata.test.mjs` now asserts every `genToolMeta` name has a README row or `/ _suffix` mention, so a newly registered tool cannot ship undocumented (DOT-4784).
 - Document all eight registered slash commands in the README `### Commands` table (including `/localgpt:status` and `/localgpt:get`) and add a `### Timeouts` section stating the 1-shot timeout contract: per-call `timeoutMs` → `LOCALGPT_GEN_TIMEOUT_MS` env → 30000 ms (30 s) default, with invalid env values falling back to the default. `tests/package-metadata.test.mjs` now guards the `### Commands` table rows and the `### Timeouts` claims against `extensions/index.ts` and `lib/gen-mcp-client.ts`, reading every name and number from the source at test time (DOT-4785).
 
 ### Fixed

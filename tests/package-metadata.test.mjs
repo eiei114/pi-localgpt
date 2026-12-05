@@ -104,6 +104,47 @@ test("README Commands table documents every registered command", () => {
   }
 });
 
+test("README Tools tables document every genToolMeta tool", () => {
+  const start = extensionSource.indexOf("const genToolMeta = [");
+  assert.notEqual(start, -1, "genToolMeta array not found in extensions/index.ts");
+  const end = extensionSource.indexOf("];", start);
+  assert.notEqual(end, -1, "genToolMeta array is not closed in extensions/index.ts");
+  // The `\x7b` / `\x22` escapes keep this regex literal brace-free: the reader in
+  // scripts/count-node-test-cases.mjs does not skip regex literals, so a raw `{`
+  // inside one hides the top-level `test(` calls declared after it.
+  const names = [
+    ...extensionSource.slice(start, end).matchAll(/\x7b name: \x22([^\x22]+)\x22/g),
+  ].map((match) => match[1]);
+  assert.ok(names.length > 0, "expected at least one genToolMeta tool");
+
+  const toolsStart = readmeLf.indexOf("\n## Tools\n");
+  assert.notEqual(toolsStart, -1, "README should have a ## Tools section");
+  const toolsBody = readmeLf.slice(toolsStart + "\n## Tools\n".length);
+  const toolsEnd = toolsBody.search(/^## /m);
+  const toolsSection = toolsEnd === -1 ? toolsBody : toolsBody.slice(0, toolsEnd);
+
+  // A row documents its first backticked name plus every `/ _suffix` sibling,
+  // either appended to the full name (spawn / _batch) or replacing its last
+  // segment (set_tier / _role, undo / _redo).
+  const documented = new Set();
+  for (const row of toolsSection.matchAll(/^\| \x60([^\x60]+)\x60([^|\n]*)\|/gm)) {
+    const first = row[1];
+    documented.add(first);
+    const base = first.slice(0, first.lastIndexOf("_"));
+    for (const suffix of row[2].matchAll(/\x60(_[^\x60]+)\x60/g)) {
+      documented.add(first + suffix[1]);
+      documented.add(base + suffix[1]);
+    }
+  }
+
+  for (const name of names) {
+    assert.ok(
+      documented.has(name),
+      `README Tools tables should document ${name} (own row or / _suffix mention)`,
+    );
+  }
+});
+
 test("README timeout contract matches the 1-shot MCP client source", () => {
   const envName = genMcpClientSource.match(
     /export const LOCALGPT_GEN_TIMEOUT_MS_ENV = \x22([^\x22]+)\x22;/,

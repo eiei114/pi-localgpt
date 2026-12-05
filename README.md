@@ -143,9 +143,9 @@ Roblox trend summaries: [`docs/roblox-trend-prototype.md`](docs/roblox-trend-pro
 | `localgpt_gen_scene` | Scene hierarchy |
 | `localgpt_gen_entity` | Entity details |
 | `localgpt_gen_spawn` / `_batch` | Spawn primitives |
-| `localgpt_gen_modify` / `_delete` | Entity changes |
+| `localgpt_gen_modify` / `_delete` | Modify or delete an entity |
 | `localgpt_gen_camera` / `_light` / `_environment` | Camera & lighting |
-| `localgpt_gen_undo` / `_redo` / `_clear` | History & reset |
+| `localgpt_gen_undo` / `_redo` / `_clear` | Undo/redo edits; clear the scene |
 
 ### Player & NPC
 
@@ -199,7 +199,7 @@ Roblox trend summaries: [`docs/roblox-trend-prototype.md`](docs/roblox-trend-pro
 | `localgpt_gen_blockout` | Apply blockout |
 | `localgpt_gen_modify_blockout` | Edit blockout |
 | `localgpt_gen_populate` | Fill region |
-| `localgpt_gen_set_tier` / `_role` | Entity tier/role |
+| `localgpt_gen_set_tier` / `_role` | Entity placement tier / semantic role |
 | `localgpt_gen_evaluate` | Scene evaluation |
 | `localgpt_gen_refine` | Auto-improvement loop |
 | `localgpt_gen_navmesh` | Walkability grid |
@@ -212,7 +212,10 @@ Roblox trend summaries: [`docs/roblox-trend-prototype.md`](docs/roblox-trend-pro
 | `localgpt_gen_export_screenshot` | Screenshot to file |
 | `localgpt_gen_export_gltf` | Export glTF |
 | `localgpt_gen_export_html` | Export HTML |
-| `localgpt_gen_save` / `_load` | World skills |
+| `localgpt_export_prompt_pack` | Save reusable prompt-pack (description + style + tags) to vault project `prompt-packs/` (local write; no binary needed) |
+| `localgpt_gen_save` / `_load` | Save/load world skills |
+| `localgpt_gen_template` | Load a named world template by id (fantasy-village, horror-house, sci-fi-station, …) |
+| `localgpt_gen_list_templates` | List world templates with metadata, optional tag filter (no binary needed) |
 
 ### Commands
 
