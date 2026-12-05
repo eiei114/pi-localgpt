@@ -4,7 +4,7 @@
 
 ### Added
 
-- Document all eight registered slash commands in the README `### Commands` table (including `/localgpt:status` and `/localgpt:get`) and add a `### Timeouts` section stating the 1-shot timeout contract: per-call `timeoutMs` → `LOCALGPT_GEN_TIMEOUT_MS` env → 30000 ms (30 s) default, with invalid env values falling back to the default. `tests/package-metadata.test.mjs` now guards both claims against `extensions/index.ts` and `lib/gen-mcp-client.ts` (DOT-4785).
+- Document all eight registered slash commands in the README `### Commands` table (including `/localgpt:status` and `/localgpt:get`) and add a `### Timeouts` section stating the 1-shot timeout contract: per-call `timeoutMs` → `LOCALGPT_GEN_TIMEOUT_MS` env → 30000 ms (30 s) default, with invalid env values falling back to the default. `tests/package-metadata.test.mjs` now guards the `### Commands` table rows and the `### Timeouts` claims against `extensions/index.ts` and `lib/gen-mcp-client.ts`, reading every name and number from the source at test time (DOT-4785).
 
 ### Fixed
 

@@ -28,6 +28,16 @@ const readActionVersion = (workflow, action) => {
 const escapeRegExp = (value) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const readmeLf = readme.replaceAll("\r\n", "\n");
+
+const readmeSection = (heading) => {
+  const start = readmeLf.indexOf(`\n${heading}\n`);
+  assert.notEqual(start, -1, `README should have a ${heading} section`);
+  const body = readmeLf.slice(start + heading.length + 2);
+  const end = body.search(/^#+ /m);
+  return end === -1 ? body : body.slice(0, end);
+};
+
 test("curated tool count uses the genToolMeta canonical definition", () => {
   assert.ok(curatedCount > 0, "expected at least one curated tool");
 });
@@ -75,17 +85,21 @@ test("localgpt-gen skill curated tool count matches canonical definition", () =>
   );
 });
 
-test("README documents every registered command", () => {
+test("README Commands table documents every registered command", () => {
   const commandNames = [
     ...extensionSource.matchAll(/pi\.registerCommand\(\x22([^\x22]+)\x22/g),
   ].map((match) => match[1]);
   assert.ok(commandNames.length > 0, "expected at least one registered command");
 
+  const commandsSection = readmeSection("### Commands");
   for (const name of commandNames) {
     assert.match(
-      readme,
-      new RegExp(escapeRegExp("/" + name) + "(?![\\w-])"),
-      `README should document /${name}`,
+      commandsSection,
+      new RegExp(
+        "^\\| \\x60" + escapeRegExp("/" + name) + "(?![\\w-])",
+        "m",
+      ),
+      `README Commands table should document /${name}`,
     );
   }
 });
@@ -101,16 +115,22 @@ test("README timeout contract matches the 1-shot MCP client source", () => {
   assert.ok(defaultRaw, "gen-mcp-client should export DEFAULT_TIMEOUT_MS");
 
   const defaultMs = Number(defaultRaw.replaceAll("_", ""));
-  assert.ok(readme.includes(envName), `README should name ${envName}`);
+  const timeoutsSection = readmeSection("### Timeouts");
+  assert.ok(timeoutsSection.includes(envName), `Timeouts section should name ${envName}`);
   assert.match(
-    readme,
+    timeoutsSection,
     new RegExp(`(?<![\\d.])${defaultMs}\\s*ms`),
-    `README should state the ${defaultMs} ms default`,
+    `Timeouts section should state the ${defaultMs} ms default`,
   );
   assert.match(
-    readme,
+    timeoutsSection,
     new RegExp(`(?<![\\d.])${defaultMs / 1000}\\s*s\\b`),
-    `README should state the ${defaultMs / 1000} s default`,
+    `Timeouts section should state the ${defaultMs / 1000} s default`,
+  );
+  assert.match(
+    timeoutsSection,
+    /timeoutMs/,
+    "Timeouts section should document the per-call timeoutMs override",
   );
 });
 
