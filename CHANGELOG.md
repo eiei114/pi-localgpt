@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Document all eight registered slash commands in the README `### Commands` table (including `/localgpt:status` and `/localgpt:get`) and add a `### Timeouts` section stating the 1-shot timeout contract: per-call `timeoutMs` → `LOCALGPT_GEN_TIMEOUT_MS` env → 30000 ms (30 s) default, with invalid env values falling back to the default. `tests/package-metadata.test.mjs` now guards both claims against `extensions/index.ts` and `lib/gen-mcp-client.ts` (DOT-4785).
+
 ### Fixed
 
 - Make the `gen_plan_layout` planning-description cutoff code-point safe: `truncateGenPlanDescription` in `lib/truncate-description.ts` now shares `truncate-text.ts`'s `safeEnd` boundary check on both the suffix branch and the `max_chars <= 33` fallback, so a vault-note or Roblox-trend description ending on an emoji no longer sends a lone surrogate over MCP, while the `[truncated for gen_plan_layout]` suffix, `trimEnd()`, `maxChars` bound and `truncated` flag stay unchanged (DOT-4612).

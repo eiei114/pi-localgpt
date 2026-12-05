@@ -218,12 +218,28 @@ Roblox trend summaries: [`docs/roblox-trend-prototype.md`](docs/roblox-trend-pro
 
 | Command | Purpose |
 |---|---|
-| `/localgpt:gen-status` | Check binary + relay |
+| `/localgpt:status` | Show design-log workspace readiness (direct filesystem; no binary spawn) |
+| `/localgpt:gen-status` | Check `localgpt-gen` binary and relay availability |
+| `/localgpt:search` | Search workspace memory via upstream `memory_search` (1-shot MCP) |
+| `/localgpt:get <path> [start] [end]` | Read a line slice from workspace memory via upstream `memory_get` (1-shot MCP) |
+| `/localgpt:remember` | Save durable design-log context via upstream `memory_save` (1-shot MCP) |
 | `/localgpt:plan-from-note <path>` | Plan layout from vault markdown file |
 | `/localgpt:plan-from-roblox-trend <path>` | Plan layout from Roblox trend JSON file |
 | `/localgpt:remember-worldgen` | Save WorldGen design rationale (rationale only; use the tool to attach references) |
 
 `/localgpt:search`, `/localgpt:remember`, and `/localgpt:remember-worldgen` accept inline text. Without inline text, they prompt if Pi has a UI and skip the LocalGPT request otherwise.
+
+`/localgpt:status` is the first release-gate check in [`docs/manual-test-checklist.md`](docs/manual-test-checklist.md).
+
+### Timeouts
+
+Every 1-shot MCP call is bounded by a timeout, resolved in this order:
+
+1. An explicit per-call `timeoutMs` in milliseconds — accepted by `localgpt_gen_call`, `localgpt_gen_blockout`, `localgpt_gen_refine`, and `localgpt_gen_regenerate`
+2. The `LOCALGPT_GEN_TIMEOUT_MS` environment variable
+3. The built-in default: 30000 ms (30 s)
+
+Invalid env values (`0`, leading zeros such as `030000`, or non-integers) fall back to the 30000 ms default. `timeoutMs` applies to a single call only; the env var applies to every call in the session. If the Bevy relay is slow, raise the bound, e.g. `LOCALGPT_GEN_TIMEOUT_MS=120000`.
 
 ## Development
 

@@ -7,6 +7,8 @@ import { countNodeTestCases } from "../scripts/count-node-test-cases.mjs";
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const readme = readFileSync("README.md", "utf8");
 const roadmap = readFileSync("ROADMAP.md", "utf8");
+const extensionSource = readFileSync("extensions/index.ts", "utf8");
+const genMcpClientSource = readFileSync("lib/gen-mcp-client.ts", "utf8");
 const ciWorkflow = readFileSync(".github/workflows/ci.yml", "utf8");
 const publishWorkflow = readFileSync(".github/workflows/publish.yml", "utf8");
 const localgptGenSkill = readFileSync("skills/localgpt-gen/SKILL.md", "utf8");
@@ -70,6 +72,45 @@ test("localgpt-gen skill curated tool count matches canonical definition", () =>
   assert.match(
     localgptGenSkill,
     new RegExp(`${curatedCount} tool`),
+  );
+});
+
+test("README documents every registered command", () => {
+  const commandNames = [
+    ...extensionSource.matchAll(/pi\.registerCommand\(\x22([^\x22]+)\x22/g),
+  ].map((match) => match[1]);
+  assert.ok(commandNames.length > 0, "expected at least one registered command");
+
+  for (const name of commandNames) {
+    assert.match(
+      readme,
+      new RegExp(escapeRegExp("/" + name) + "(?![\\w-])"),
+      `README should document /${name}`,
+    );
+  }
+});
+
+test("README timeout contract matches the 1-shot MCP client source", () => {
+  const envName = genMcpClientSource.match(
+    /export const LOCALGPT_GEN_TIMEOUT_MS_ENV = \x22([^\x22]+)\x22;/,
+  )?.[1];
+  const defaultRaw = genMcpClientSource.match(
+    /export const DEFAULT_TIMEOUT_MS = ([\d_]+);/,
+  )?.[1];
+  assert.ok(envName, "gen-mcp-client should export LOCALGPT_GEN_TIMEOUT_MS_ENV");
+  assert.ok(defaultRaw, "gen-mcp-client should export DEFAULT_TIMEOUT_MS");
+
+  const defaultMs = Number(defaultRaw.replaceAll("_", ""));
+  assert.ok(readme.includes(envName), `README should name ${envName}`);
+  assert.match(
+    readme,
+    new RegExp(`(?<![\\d.])${defaultMs}\\s*ms`),
+    `README should state the ${defaultMs} ms default`,
+  );
+  assert.match(
+    readme,
+    new RegExp(`(?<![\\d.])${defaultMs / 1000}\\s*s\\b`),
+    `README should state the ${defaultMs / 1000} s default`,
   );
 });
 
