@@ -527,10 +527,10 @@ test("inspectGenStatus gives version guidance only for a reachable relay with no
   assert.doesNotMatch(text, /Bevy window/);
 });
 
-test("inspectGenStatus gives startup guidance only when the relay probe rejects", async () => {
+test("inspectGenStatus keeps startup guidance when the relay probe rejects without a message", async () => {
   const probe = probeSpy({
     binary: FOUND_BINARY,
-    tools: new Error("MCP tools/list error (-32000): relay unavailable; stderr: connect ECONNREFUSED"),
+    tools: new Error(""),
   });
 
   const summary = await inspectGenStatus(probe.binaryCheck, probe.listTools);
@@ -538,6 +538,7 @@ test("inspectGenStatus gives startup guidance only when the relay probe rejects"
   assert.equal(probe.calls.list.length, 1);
   assert.equal(summary.ok, false);
   assert.equal(summary.relayReachable, false);
+  assert.equal(summary.relayError, undefined);
   assert.equal(summary.toolCount, 0);
   assert.deepEqual(summary.tools, []);
   assert.equal(summary.hints.length, 4);
@@ -553,6 +554,84 @@ test("inspectGenStatus gives startup guidance only when the relay probe rejects"
   assert.match(text, STARTUP_GUIDANCE);
   assert.match(text, /1\. Start localgpt-gen interactively/);
   assert.doesNotMatch(text, VERSION_GUIDANCE);
+  assert.doesNotMatch(text, /cause:/);
+});
+
+test("inspectGenStatus surfaces the relay probe failure cause instead of generic recovery steps", async () => {
+  const probe = probeSpy({
+    binary: FOUND_BINARY,
+    tools: new Error(
+      "MCP tools/list error (-32000): relay unavailable; stderr: connect ECONNREFUSED 127.0.0.1:9878 | start localgpt-gen first",
+    ),
+  });
+
+  const summary = await inspectGenStatus(probe.binaryCheck, probe.listTools);
+
+  assert.equal(probe.calls.list.length, 1);
+  assert.equal(summary.ok, false);
+  assert.equal(summary.relayReachable, false);
+  assert.equal(
+    summary.relayError,
+    "MCP tools/list error (-32000): relay unavailable; stderr: connect ECONNREFUSED 127.0.0.1:9878 | start localgpt-gen first",
+  );
+  assert.deepEqual(summary.hints, []);
+
+  const text = formatGenStatus(summary);
+  assert.ok(text.includes("not available"));
+  assert.ok(text.includes("not reachable"));
+  assert.ok(text.includes("tools: 0"));
+  assert.match(
+    text,
+    /^  cause: MCP tools\/list error \(-32000\): relay unavailable; stderr: connect ECONNREFUSED 127\.0\.0\.1:9878 \| start localgpt-gen first$/m,
+  );
+  assert.doesNotMatch(text, STARTUP_GUIDANCE);
+  assert.doesNotMatch(text, /Recovery steps:/);
+  assert.doesNotMatch(text, /1\. Start localgpt-gen interactively/);
+  assert.doesNotMatch(text, VERSION_GUIDANCE);
+});
+
+test("inspectGenStatus bounds the relay failure cause to one short line", async () => {
+  const probe = probeSpy({
+    binary: FOUND_BINARY,
+    tools: new Error(
+      `Timed out waiting for MCP response id=2 (30000ms);\nstderr: ${"relay backlog ".repeat(500)}`,
+    ),
+  });
+
+  const summary = await inspectGenStatus(probe.binaryCheck, probe.listTools);
+
+  assert.equal(summary.relayReachable, false);
+  assert.ok(summary.relayError.length <= 200, `expected <= 200 chars, got ${summary.relayError.length}`);
+  assert.ok(summary.relayError.endsWith("…"));
+  assert.ok(summary.relayError.startsWith("Timed out waiting for MCP response id=2 (30000ms); stderr: relay backlog"));
+  assert.doesNotMatch(summary.relayError, /[\r\n]/);
+  assert.deepEqual(summary.hints, []);
+
+  const text = formatGenStatus(summary);
+  const causeLine = text.split("\n").find((line) => line.startsWith("  cause: "));
+  assert.ok(causeLine);
+  assert.equal(causeLine, `  cause: ${summary.relayError}`);
+  assert.doesNotMatch(text, /Recovery steps:/);
+});
+
+test("inspectGenStatus keeps the reachable output byte-identical", async () => {
+  const probe = probeSpy({
+    binary: FOUND_BINARY,
+    tools: [{ name: "gen_screenshot" }, { name: "gen_scene_info" }, { name: "gen_spawn_primitive" }],
+  });
+
+  const summary = await inspectGenStatus(probe.binaryCheck, probe.listTools);
+
+  assert.equal(summary.relayError, undefined);
+  assert.equal(
+    formatGenStatus(summary),
+    [
+      "localgpt-gen status: available",
+      "binary: localgpt-gen (v0.5.0)",
+      "relay: reachable",
+      "tools: 3",
+    ].join("\n"),
+  );
 });
 
 test("inspectGenStatus skips the relay probe when discovery fails", async () => {
