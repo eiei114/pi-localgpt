@@ -119,6 +119,78 @@ test("checkGenBinary returns found=true with version", async () => {
   assert.equal(status.version, "0.5.0");
 });
 
+test("checkGenBinary invokes a spaced path as one argv entry without shell re-parsing", async () => {
+  const spacedPath = String.raw`C:\Program Files\localgpt-gen\localgpt-gen.exe`;
+  const calls = [];
+
+  const status = await checkGenBinary(spacedPath, async (command, args) => {
+    calls.push({ command, args });
+    return "localgpt-gen 0.10.18";
+  });
+
+  assert.equal(status.found, true);
+  assert.equal(status.command, spacedPath);
+  assert.equal(status.version, "0.10.18");
+  assert.deepEqual(calls, [{ command: spacedPath, args: ["--version"] }]);
+});
+
+test("checkGenBinary keeps shell metacharacters in the configured path as literal text", async () => {
+  const trickyPath = "/opt/localgpt-gen (dev)/localgpt-gen & echo pwned";
+  const calls = [];
+
+  const status = await checkGenBinary(trickyPath, async (command, args) => {
+    calls.push({ command, args });
+    return "localgpt-gen 0.10.18";
+  });
+
+  assert.equal(status.found, true);
+  assert.equal(status.command, trickyPath);
+  assert.deepEqual(calls, [{ command: trickyPath, args: ["--version"] }]);
+});
+
+test("checkGenBinary reads the version token, not the trailing commit hash", async () => {
+  const status = await checkGenBinary(
+    "localgpt-gen",
+    async () => "localgpt-gen 0.10.18 (5f2a1c7)",
+  );
+
+  assert.equal(status.found, true);
+  assert.equal(status.version, "0.10.18");
+});
+
+test("checkGenBinary keeps a prerelease and build suffix whole", async () => {
+  const status = await checkGenBinary(
+    "localgpt-gen",
+    async () => "localgpt-gen 0.10.18-rc.1+build.7",
+  );
+
+  assert.equal(status.found, true);
+  assert.equal(status.version, "0.10.18-rc.1+build.7");
+
+  const dashed = await checkGenBinary("localgpt-gen", async () => "localgpt-gen 0.10.18-rc-1");
+  assert.equal(dashed.version, "0.10.18-rc-1");
+});
+
+test("checkGenBinary falls back to the last token when no version-shaped token exists", async () => {
+  const status = await checkGenBinary("localgpt-gen", async () => "localgpt-gen dev-build");
+
+  assert.equal(status.version, "dev-build");
+});
+
+test("checkGenBinary keeps the install hint when the binary is missing", async () => {
+  const status = await checkGenBinary("nonexistent-binary-xyz", async () => {
+    throw new Error("spawnSync nonexistent-binary-xyz ENOENT");
+  });
+
+  assert.equal(status.found, false);
+  assert.equal(status.command, "nonexistent-binary-xyz");
+  assert.equal(status.version, undefined);
+  assert.equal(
+    status.error,
+    "nonexistent-binary-xyz not found. Install: cargo install localgpt-gen (spawnSync nonexistent-binary-xyz ENOENT)",
+  );
+});
+
 test("genCallTool spawns 1-shot process and returns result", async () => {
   const responses = new Map([
     ["initialize", { protocolVersion: "2024-11-05" }],

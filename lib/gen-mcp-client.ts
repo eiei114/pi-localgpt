@@ -385,14 +385,32 @@ export interface GenBinaryStatus {
   error?: string;
 }
 
+const VERSION_ARGS = ["--version"];
+/**
+ * First version-shaped token, so `localgpt-gen 0.10.18 (5f2a1c7)` yields `0.10.18`.
+ * The suffix class keeps `-`/`+` inside a prerelease/build tail, so
+ * `0.10.18-rc.1+build.7` is reported whole instead of truncated at `-rc.1`.
+ */
+const VERSION_TOKEN_PATTERN = /\d+\.\d+\.\d+(?:[-+][\w.+-]+)?/;
+
+function versionFromOutput(output: string): string | undefined {
+  const tokens = output.trim().split(/\s+/);
+  for (const token of tokens) {
+    const match = VERSION_TOKEN_PATTERN.exec(token);
+    if (match) return match[0];
+  }
+  return tokens.pop() ?? undefined;
+}
+
 export async function checkGenBinary(
   command = "localgpt-gen",
-  execFn: (cmd: string) => Promise<string> = defaultExec,
+  execFn: (command: string, args: string[]) => Promise<string> = defaultExecFile,
 ): Promise<GenBinaryStatus> {
   try {
-    const output = await execFn(`${command} --version`);
-    const version = output.trim().split(/\s+/).pop() ?? undefined;
-    return { found: true, command, version };
+    // No shell: the configured path is one argv entry, so spaces and shell
+    // metacharacters stay literal — the same contract as the 1-shot spawn.
+    const output = await execFn(command, VERSION_ARGS);
+    return { found: true, command, version: versionFromOutput(output) };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return {
@@ -403,10 +421,10 @@ export async function checkGenBinary(
   }
 }
 
-async function defaultExec(cmd: string): Promise<string> {
-  const { exec } = await import("node:child_process");
+async function defaultExecFile(command: string, args: string[]): Promise<string> {
+  const { execFile } = await import("node:child_process");
   return new Promise<string>((resolve, reject) => {
-    exec(cmd, (err, stdout) => {
+    execFile(command, args, (err, stdout) => {
       if (err) reject(err);
       else resolve(stdout);
     });
