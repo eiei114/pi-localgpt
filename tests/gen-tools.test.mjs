@@ -158,6 +158,19 @@ test("checkGenBinary reads the version token, not the trailing commit hash", asy
   assert.equal(status.version, "0.10.18");
 });
 
+test("checkGenBinary keeps a prerelease and build suffix whole", async () => {
+  const status = await checkGenBinary(
+    "localgpt-gen",
+    async () => "localgpt-gen 0.10.18-rc.1+build.7",
+  );
+
+  assert.equal(status.found, true);
+  assert.equal(status.version, "0.10.18-rc.1+build.7");
+
+  const dashed = await checkGenBinary("localgpt-gen", async () => "localgpt-gen 0.10.18-rc-1");
+  assert.equal(dashed.version, "0.10.18-rc-1");
+});
+
 test("checkGenBinary falls back to the last token when no version-shaped token exists", async () => {
   const status = await checkGenBinary("localgpt-gen", async () => "localgpt-gen dev-build");
 

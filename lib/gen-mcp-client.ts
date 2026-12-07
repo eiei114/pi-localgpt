@@ -386,8 +386,12 @@ export interface GenBinaryStatus {
 }
 
 const VERSION_ARGS = ["--version"];
-/** First version-shaped token, so `localgpt-gen 0.10.18 (5f2a1c7)` yields `0.10.18`. */
-const VERSION_TOKEN_PATTERN = /\d+\.\d+\.\d+(?:[-+][\w.]+)?/;
+/**
+ * First version-shaped token, so `localgpt-gen 0.10.18 (5f2a1c7)` yields `0.10.18`.
+ * The suffix class keeps `-`/`+` inside a prerelease/build tail, so
+ * `0.10.18-rc.1+build.7` is reported whole instead of truncated at `-rc.1`.
+ */
+const VERSION_TOKEN_PATTERN = /\d+\.\d+\.\d+(?:[-+][\w.+-]+)?/;
 
 function versionFromOutput(output: string): string | undefined {
   const tokens = output.trim().split(/\s+/);
