@@ -629,7 +629,7 @@ test("inspectGenStatus keeps startup guidance when the relay probe rejects witho
   assert.doesNotMatch(text, /cause:/);
 });
 
-test("inspectGenStatus surfaces the relay probe failure cause instead of generic recovery steps", async () => {
+test("inspectGenStatus surfaces the relay probe failure cause alongside the recovery steps", async () => {
   const probe = probeSpy({
     binary: FOUND_BINARY,
     tools: new Error(
@@ -646,7 +646,11 @@ test("inspectGenStatus surfaces the relay probe failure cause instead of generic
     summary.relayError,
     "MCP tools/list error (-32000): relay unavailable; stderr: connect ECONNREFUSED 127.0.0.1:9878 | start localgpt-gen first",
   );
-  assert.deepEqual(summary.hints, []);
+  assert.equal(summary.hints.length, 4);
+  assert.match(summary.hints[0], /Binary found but relay is not reachable/);
+  assert.match(summary.hints[1], /^1\. Start localgpt-gen interactively/);
+  assert.match(summary.hints[2], /127\.0\.0\.1:9878/);
+  assert.match(summary.hints[3], /PATH/);
 
   const text = formatGenStatus(summary);
   assert.ok(text.includes("not available"));
@@ -656,9 +660,9 @@ test("inspectGenStatus surfaces the relay probe failure cause instead of generic
     text,
     /^  cause: MCP tools\/list error \(-32000\): relay unavailable; stderr: connect ECONNREFUSED 127\.0\.0\.1:9878 \| start localgpt-gen first$/m,
   );
-  assert.doesNotMatch(text, STARTUP_GUIDANCE);
-  assert.doesNotMatch(text, /Recovery steps:/);
-  assert.doesNotMatch(text, /1\. Start localgpt-gen interactively/);
+  assert.match(text, STARTUP_GUIDANCE);
+  assert.match(text, /Recovery steps:/);
+  assert.ok(text.indexOf("cause:") < text.indexOf("Recovery steps:"));
   assert.doesNotMatch(text, VERSION_GUIDANCE);
 });
 
@@ -677,13 +681,14 @@ test("inspectGenStatus bounds the relay failure cause to one short line", async 
   assert.ok(summary.relayError.endsWith("…"));
   assert.ok(summary.relayError.startsWith("Timed out waiting for MCP response id=2 (30000ms); stderr: relay backlog"));
   assert.doesNotMatch(summary.relayError, /[\r\n]/);
-  assert.deepEqual(summary.hints, []);
+  assert.equal(summary.hints.length, 4);
+  assert.match(summary.hints[0], /Recovery steps:/);
 
   const text = formatGenStatus(summary);
   const causeLine = text.split("\n").find((line) => line.startsWith("  cause: "));
   assert.ok(causeLine);
   assert.equal(causeLine, `  cause: ${summary.relayError}`);
-  assert.doesNotMatch(text, /Recovery steps:/);
+  assert.match(text, /Recovery steps:/);
 });
 
 test("inspectGenStatus keeps the reachable output byte-identical", async () => {
