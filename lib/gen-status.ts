@@ -27,7 +27,9 @@ function buildHints(summary: Omit<GenStatusSummary, "hints">): string[] {
 
   if (!summary.binary.found) {
     hints.push(summary.binary.error ?? "localgpt-gen not found. Install: cargo install localgpt-gen");
-  } else if (!summary.relayReachable && !summary.relayError) {
+  } else if (!summary.relayReachable) {
+    // A captured cause does not replace the steps: `formatGenStatus` prints the
+    // `cause:` line above `hints:`, so the reader gets the reason then the fix.
     hints.push("Binary found but relay is not reachable. Recovery steps:");
     hints.push("1. Start localgpt-gen interactively and keep the Bevy window open.");
     hints.push("2. Verify the --connect relay is available at 127.0.0.1:9878.");

@@ -3,6 +3,7 @@ import test from "node:test";
 import path from "node:path";
 
 const { inspectLocalGptStatus, formatLocalGptStatus, statusNotificationLevel } = await import("../lib/localgpt-status.ts");
+const { inspectGenStatus, formatGenStatus } = await import("../lib/gen-status.ts");
 const { inspectWorkspaceFiles, assertInsideWorkspace, dailyLogPath, designLogFilePath, workspacePath } = await import("../lib/localgpt-workspace.ts");
 const { parseDesignLogWorkspaceFromToml, resolveLocalGptConfig } = await import("../lib/localgpt-config.ts");
 
@@ -190,8 +191,101 @@ test("formatLocalGptStatus mirrors structured fields for humans", async () => {
   const text = formatLocalGptStatus(summary);
 
   assert.match(text, /search_mode: keyword/);
-  assert.match(text, new RegExp(`config: ${summary.configPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
-  assert.match(text, new RegExp(`workspace: ${summary.workspace.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  // The `\x7b` / `\x7d` escapes keep these regex literals brace-free: the reader in
+  // scripts/count-node-test-cases.mjs does not skip regex literals, so a raw `{`
+  // inside one hides the top-level `test(` calls declared after it.
+  assert.match(text, new RegExp(`config: ${summary.configPath.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, "\\$&")}`));
+  assert.match(text, new RegExp(`workspace: ${summary.workspace.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, "\\$&")}`));
   assert.match(text, /DESIGN-LOG\.md: missing/);
   assert.match(text, /hints:/);
+});
+
+// ── localgpt_gen_status hint composition ────────────────────────────
+
+const GEN_FOUND_BINARY = { found: true, command: "localgpt-gen", version: "0.5.0" };
+const GEN_RECOVERY_STEPS = [
+  "Binary found but relay is not reachable. Recovery steps:",
+  "1. Start localgpt-gen interactively and keep the Bevy window open.",
+  "2. Verify the --connect relay is available at 127.0.0.1:9878.",
+  "3. Confirm this Pi session resolves localgpt-gen on PATH, then retry.",
+];
+
+test("inspectGenStatus keeps the recovery steps when the relay failure cause is captured", async () => {
+  const cause = "MCP tools/list error (-32000): connect ECONNREFUSED 127.0.0.1:9878";
+
+  const summary = await inspectGenStatus(
+    async () => GEN_FOUND_BINARY,
+    async () => { throw new Error(cause); },
+  );
+
+  assert.equal(summary.ok, false);
+  assert.equal(summary.relayReachable, false);
+  assert.equal(summary.relayError, cause);
+  assert.deepEqual(summary.hints, GEN_RECOVERY_STEPS);
+
+  const lines = formatGenStatus(summary).split("\n");
+  const causeIndex = lines.findIndex((line) => line.startsWith("  cause: "));
+  const stepsIndex = lines.findIndex((line) => line.includes("Recovery steps:"));
+
+  assert.equal(lines[causeIndex], `  cause: ${cause}`);
+  assert.ok(causeIndex >= 0 && stepsIndex > causeIndex, "the cause is printed before the recovery steps");
+  assert.deepEqual(
+    lines.slice(stepsIndex).map((line) => line.replace(/^- /, "")),
+    GEN_RECOVERY_STEPS,
+  );
+});
+
+test("inspectGenStatus keeps the unreachable-relay output byte identical without a cause", async () => {
+  const summary = await inspectGenStatus(
+    async () => GEN_FOUND_BINARY,
+    async () => { throw new Error(""); },
+  );
+
+  assert.equal(summary.relayError, undefined);
+  assert.deepEqual(summary.hints, GEN_RECOVERY_STEPS);
+  assert.equal(
+    formatGenStatus(summary),
+    [
+      "localgpt-gen status: not available",
+      "binary: localgpt-gen (v0.5.0)",
+      "relay: not reachable (start localgpt-gen first)",
+      "tools: 0",
+      "hints:",
+      ...GEN_RECOVERY_STEPS.map((hint) => `- ${hint}`),
+    ].join("\n"),
+  );
+});
+
+test("inspectGenStatus keeps the single install hint when localgpt-gen is missing", async () => {
+  const summary = await inspectGenStatus(
+    async () => ({
+      found: false,
+      command: "localgpt-gen",
+      error: "localgpt-gen not found. Install: cargo install localgpt-gen (not found)",
+    }),
+    async () => [{ name: "gen_screenshot" }],
+  );
+
+  assert.deepEqual(summary.hints, [
+    "localgpt-gen not found. Install: cargo install localgpt-gen (not found)",
+  ]);
+
+  const text = formatGenStatus(summary);
+  assert.match(text, /cargo install localgpt-gen/);
+  assert.doesNotMatch(text, /Recovery steps:/);
+});
+
+test("inspectGenStatus keeps the connected-but-no-tools hint when the relay answers", async () => {
+  const summary = await inspectGenStatus(
+    async () => GEN_FOUND_BINARY,
+    async () => [],
+  );
+
+  assert.equal(summary.relayReachable, true);
+  assert.deepEqual(summary.hints, ["Connected but no tools discovered. Check localgpt-gen version."]);
+
+  const text = formatGenStatus(summary);
+  assert.match(text, /Connected but no tools discovered/);
+  assert.doesNotMatch(text, /Recovery steps:/);
+  assert.doesNotMatch(text, /cause:/);
 });

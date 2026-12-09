@@ -96,7 +96,7 @@ If you only need the upstream LocalGPT MCP server (without Pi extension tools, s
 ## Quick start
 
 1. Start `localgpt-gen` interactively (Bevy window opens)
-2. Check relay: `/localgpt:gen-status` or `localgpt_gen_status`. If it is unreachable, keep the interactive Bevy window open, verify `127.0.0.1:9878`, and confirm `localgpt-gen` is on this Pi session's `PATH`.
+2. Check relay: `/localgpt:gen-status` or `localgpt_gen_status`. An unreachable relay prints the captured failure `cause:` followed by the recovery steps: keep the interactive Bevy window open, verify `127.0.0.1:9878`, and confirm `localgpt-gen` is on this Pi session's `PATH`.
 3. Build world: `localgpt_gen_plan_from_roblox_trend` (Roblox trend summary), `localgpt_gen_plan_from_note` (vault memo), or `localgpt_gen_plan` (short text) → `localgpt_gen_blockout` → `localgpt_gen_populate`
 4. Save design: `localgpt_design_log_save`
 
@@ -124,7 +124,7 @@ Roblox trend summaries: [`docs/roblox-trend-prototype.md`](docs/roblox-trend-pro
 
 | Tool | Purpose |
 |---|---|
-| `localgpt_gen_status` | Binary + relay check |
+| `localgpt_gen_status` | Binary + relay check; an unreachable relay prints the captured cause and the recovery steps |
 | `localgpt_gen_call` | Generic tool wrapper |
 
 ### Memory & Design Log
@@ -222,7 +222,7 @@ Roblox trend summaries: [`docs/roblox-trend-prototype.md`](docs/roblox-trend-pro
 | Command | Purpose |
 |---|---|
 | `/localgpt:status` | Show design-log workspace readiness (direct filesystem; no binary spawn) |
-| `/localgpt:gen-status` | Check `localgpt-gen` binary and relay availability |
+| `/localgpt:gen-status` | Check `localgpt-gen` binary and relay availability (unreachable relay: cause + recovery steps) |
 | `/localgpt:search` | Search workspace memory via upstream `memory_search` (1-shot MCP) |
 | `/localgpt:get <path> [start] [end]` | Read a line slice from workspace memory via upstream `memory_get` (1-shot MCP) |
 | `/localgpt:remember` | Save durable design-log context via upstream `memory_save` (1-shot MCP) |
