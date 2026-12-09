@@ -12,6 +12,16 @@ const description = "abc  def and a longer prompt description";
 const EMOJI = "\u{1F680}";
 const emojiDescription = `ab${EMOJI.repeat(20)} tail description`;
 
+function assertCodePointRoundTrip(text) {
+  const codePoints = Array.from(text, (ch) => ch.codePointAt(0));
+  assert.ok(
+    codePoints.every((cp) => cp < 0xd800 || cp > 0xdfff),
+    "code-point walk hit a lone surrogate",
+  );
+  assert.equal(String.fromCodePoint(...codePoints), text);
+  assert.equal(text.includes("\uFFFD"), false, "text contains U+FFFD");
+}
+
 function hasUnpairedSurrogate(text) {
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
@@ -86,22 +96,30 @@ test("gen_plan_layout truncation never returns an unpaired surrogate", () => {
 
 test("gen_plan_layout truncation drops an emoji whole at the content cutoff", () => {
   // A limit of 3 lands between the two code units of the first emoji.
-  assert.deepEqual(truncatePlanDescription(emojiDescription, suffix.length + 3), {
+  const straddledSuffixCut = truncatePlanDescription(emojiDescription, suffix.length + 3);
+  assert.deepEqual(straddledSuffixCut, {
     text: `ab${suffix}`,
     truncated: true,
   });
-  // A limit of 4 keeps the first emoji intact.
-  assert.deepEqual(truncatePrototypeDescription(emojiDescription, suffix.length + 4), {
+  assertCodePointRoundTrip(straddledSuffixCut.text);
+  // A limit of 4 puts the next emoji exactly at the cut and keeps the first intact.
+  const exactSuffixCut = truncatePrototypeDescription(emojiDescription, suffix.length + 4);
+  assert.deepEqual(exactSuffixCut, {
     text: `ab${EMOJI}${suffix}`,
     truncated: true,
   });
+  assertCodePointRoundTrip(exactSuffixCut.text);
   // The `maxChars <= suffix.length` fallback cuts the raw prefix the same way.
-  assert.deepEqual(truncatePlanDescription(emojiDescription, 3), {
+  const straddledTinyCut = truncatePlanDescription(emojiDescription, 3);
+  assert.deepEqual(straddledTinyCut, {
     text: "ab",
     truncated: true,
   });
-  assert.deepEqual(truncatePrototypeDescription(emojiDescription, 4), {
+  assertCodePointRoundTrip(straddledTinyCut.text);
+  const exactTinyCut = truncatePrototypeDescription(emojiDescription, 4);
+  assert.deepEqual(exactTinyCut, {
     text: `ab${EMOJI}`,
     truncated: true,
   });
+  assertCodePointRoundTrip(exactTinyCut.text);
 });
