@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { genCallTool, resolveClientVersion, CLIENT_VERSION } = await import("../lib/gen-mcp-client.ts");
+const { genCallTool, genListTools, resolveClientVersion, CLIENT_VERSION } = await import("../lib/gen-mcp-client.ts");
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 // ── Mock child process ──────────────────────────────────────────────
@@ -44,6 +44,52 @@ const createMockSpawn = () => {
     get initializeParams() { return initializeParams; },
   };
 };
+
+/** A child that emits `stderrChunks`, then fails every request. */
+const createFailingSpawn = (options = {}) => {
+  const errorMessage = options.errorMessage ?? "relay refused";
+  return {
+    spawnFn: (_command, _args, _opts) => {
+      const child = new EventEmitter();
+      const stdout = new Readable({ read() {} });
+      child.pid = 12345;
+      child.killed = false;
+      child.stdout = stdout;
+      child.stderr = new EventEmitter();
+      child.stdin = {
+        write: (data, cb) => {
+          const msg = JSON.parse(String(data));
+          if (msg.id !== undefined) {
+            setTimeout(() => {
+              stdout.push(JSON.stringify({
+                jsonrpc: "2.0",
+                id: msg.id,
+                error: { code: -32603, message: errorMessage },
+              }) + "\n");
+            }, 5);
+          }
+          cb?.(null);
+        },
+        end: () => {},
+      };
+      child.kill = () => { child.killed = true; };
+      for (const chunk of options.stderrChunks ?? []) {
+        setTimeout(() => child.stderr.emit("data", chunk), 0);
+      }
+      return child;
+    },
+  };
+};
+
+const STDERR_LABEL = "; stderr: ";
+
+const stderrExcerpt = (message) => message.slice(message.indexOf(STDERR_LABEL) + STDERR_LABEL.length);
+
+/** Code points that are a single UTF-16 unit inside the surrogate range. */
+const loneSurrogates = (text) => Array.from(text).filter((unit) => {
+  const code = unit.charCodeAt(0);
+  return unit.length === 1 && code >= 0xd800 && code <= 0xdfff;
+});
 
 // ── Tests ───────────────────────────────────────────────────────────
 
@@ -137,10 +183,12 @@ console.log(JSON.stringify({ initialize: initializeParams[0], result }));
   const dir = mkdtempSync(join(tmpdir(), "gen-mcp-client-version-"));
   try {
     mkdirSync(join(dir, "lib"));
-    copyFileSync(
-      fileURLToPath(new URL("../lib/gen-mcp-client.ts", import.meta.url)),
-      join(dir, "lib", "gen-mcp-client.ts"),
-    );
+    for (const file of ["gen-mcp-client.ts", "truncate-text.ts"]) {
+      copyFileSync(
+        fileURLToPath(new URL(`../lib/${file}`, import.meta.url)),
+        join(dir, "lib", file),
+      );
+    }
     writeFileSync(join(dir, "runner.mjs"), runner);
 
     const output = execFileSync(process.execPath, [join(dir, "runner.mjs")], { encoding: "utf8" });
@@ -151,4 +199,83 @@ console.log(JSON.stringify({ initialize: initializeParams[0], result }));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ── stderr excerpt code-point boundaries ────────────────────────────
+
+test("the stderr excerpt drops an emoji that straddles the 2000-unit cut", async () => {
+  const emoji = "\u{1F600}";
+  const totalLength = 2_302; // the 2000-unit tail starts at index 302
+  const straddlingIndex = 301; // the emoji occupies 301..302, so the tail starts on its low surrogate
+
+  for (let emojiIndex = 296; emojiIndex <= 306; emojiIndex += 1) {
+    const stderr = "a".repeat(emojiIndex) + emoji + "a".repeat(totalLength - emojiIndex - emoji.length);
+    // The fixture reproduces the bug at exactly one position.
+    assert.equal(
+      loneSurrogates(stderr.slice(-2_000)).length,
+      emojiIndex === straddlingIndex ? 1 : 0,
+      `fixture at emojiIndex=${emojiIndex}`,
+    );
+
+    const mock = createFailingSpawn({ stderrChunks: [stderr] });
+    await assert.rejects(
+      genListTools({ spawnFn: mock.spawnFn, timeoutMs: 5_000 }),
+      (err) => {
+        const excerpt = stderrExcerpt(err.message);
+        assert.deepEqual(loneSurrogates(excerpt), [], `lone surrogate at emojiIndex=${emojiIndex}`);
+        assert.ok(excerpt.length <= 2_000, `excerpt ${excerpt.length} > 2000`);
+        assert.equal(
+          excerpt,
+          emojiIndex === straddlingIndex ? "a".repeat(1_999) : stderr.slice(-2_000),
+          `excerpt at emojiIndex=${emojiIndex}`,
+        );
+        return true;
+      },
+    );
+  }
+});
+
+test("a tail with no surrogate pairs keeps the exact slice(-2000) result", async () => {
+  const stderr = Array.from({ length: 2_300 }, (_, index) => "relay-abc123"[index % 12]).join("");
+  const mock = createFailingSpawn({ stderrChunks: [stderr] });
+
+  await assert.rejects(
+    genListTools({ spawnFn: mock.spawnFn, timeoutMs: 5_000 }),
+    (err) => {
+      const excerpt = stderrExcerpt(err.message);
+      assert.equal(excerpt, stderr.slice(-2_000));
+      assert.equal(excerpt.length, 2_000);
+      return true;
+    },
+  );
+});
+
+test("a short stderr tail is byte-identical, emoji included", async () => {
+  const stderr = "relay refused for /tmp/\u{1F600}-world\nstart localgpt-gen first";
+  const mock = createFailingSpawn({ stderrChunks: [stderr] });
+
+  await assert.rejects(
+    genListTools({ spawnFn: mock.spawnFn, timeoutMs: 5_000 }),
+    (err) => {
+      assert.equal(
+        err.message,
+        "MCP initialize error: relay refused; stderr: relay refused for /tmp/\u{1F600}-world | start localgpt-gen first",
+      );
+      assert.deepEqual(loneSurrogates(err.message), []);
+      return true;
+    },
+  );
+});
+
+test("an unsanitizable stderr tail omits the excerpt and the label", async () => {
+  const mock = createFailingSpawn({ stderrChunks: ["\u001b[31m\u001b[0m\u0007", "\u0000\u0001\u007f"] });
+
+  await assert.rejects(
+    genListTools({ spawnFn: mock.spawnFn, timeoutMs: 5_000 }),
+    (err) => {
+      assert.equal(err.message, "MCP initialize error: relay refused");
+      assert.doesNotMatch(err.message, /; stderr:/);
+      return true;
+    },
+  );
 });
