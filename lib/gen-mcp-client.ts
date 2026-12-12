@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { StringDecoder } from "node:string_decoder";
 
@@ -30,6 +31,26 @@ export interface GenCallOptions {
 const DEFAULT_COMMAND = "localgpt-gen";
 const DEFAULT_CONNECT_ARGS = ["mcp-server", "--connect"];
 export const ABORT_ERROR_MESSAGE = "localgpt-gen MCP call aborted";
+
+/**
+ * Resolve the MCP `clientInfo.version` from this package's own manifest,
+ * relative to this module so a published tarball and a local checkout both
+ * work. An unreadable or unparsable manifest yields `"unknown"` — never a
+ * stale literal — and must not fail the bridge call.
+ */
+export function resolveClientVersion(
+  readManifest: () => string = () => readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+): string {
+  try {
+    const version: unknown = JSON.parse(readManifest()).version;
+    return typeof version === "string" && version.length > 0 ? version : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/** Resolved once per process, not per tool call: each call stays one spawn. */
+export const CLIENT_VERSION = resolveClientVersion();
 
 /**
  * Pristine `AbortController.abort()` reason: a platform-generated `AbortError`
@@ -331,7 +352,7 @@ async function genMcpOneShot(
     const initId = writeRequest("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
-      clientInfo: { name: "pi-localgpt", version: "0.1.0" },
+      clientInfo: { name: "pi-localgpt", version: CLIENT_VERSION },
     });
     const initResp = await waitForResponse(initId, timeoutMs);
     if (initResp.error) {

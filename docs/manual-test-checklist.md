@@ -20,6 +20,12 @@ Minimum manual pass before tagging a release:
 1. `localgpt-gen` installed (`cargo install localgpt-gen`).
 2. **localgpt-gen running interactively** (Bevy window open) — all tools connect via `--connect` relay on port 9878.
 
+## MCP client info
+
+The bridge's `initialize` handshake reports `clientInfo.name: "pi-localgpt"` and a `clientInfo.version` read once per process from the installed package's own `package.json` (`lib/gen-mcp-client.ts` resolves it relative to the module). If that manifest cannot be read or parsed, the version is reported as `"unknown"` and calls still proceed.
+
+- [ ] Relay/server logs show the installed package version in the handshake (or `unknown`), never a hard-coded number.
+
 ## Status check
 
 - [ ] `/localgpt:gen-status` shows binary found + relay reachable + tool count.
