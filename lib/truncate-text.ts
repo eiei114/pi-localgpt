@@ -20,6 +20,22 @@ export function safeEnd(value: string, end: number): number {
   return end;
 }
 
+/**
+ * Smallest start index >= `start` that does not split a surrogate pair of
+ * `value`.
+ *
+ * Exported next to `safeEnd` so tail cuts (for example the bridge stderr
+ * excerpt in `lib/gen-mcp-client.ts`) share the same code-point boundary rule
+ * instead of keeping private `slice` copies that can start a string on a lone
+ * surrogate.
+ */
+export function safeStart(value: string, start: number): number {
+  if (start <= 0) return 0;
+  if (start >= value.length) return value.length;
+  if (isLowSurrogate(value.charCodeAt(start)) && isHighSurrogate(value.charCodeAt(start - 1))) return start + 1;
+  return start;
+}
+
 function truncationMarker(value: string, contentEnd: number): string {
   return `\n\n[truncated ${value.length - contentEnd} chars]`;
 }

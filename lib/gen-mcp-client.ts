@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { StringDecoder } from "node:string_decoder";
+import { safeStart } from "./truncate-text.ts";
 
 // ── Types ───────────────────────────────────────────────────────────
 
@@ -119,6 +120,7 @@ const STDERR_MAX_CHARS = 2_000;
 const STDERR_MAX_LINES = 20;
 const ANSI_ESCAPE_PATTERN = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
 const CONTROL_CHAR_PATTERN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
+const LEADING_LOW_SURROGATE_PATTERN = /^[\udc00-\udfff]/;
 
 function sanitizeStderrText(text: string): string {
   return text
@@ -128,7 +130,16 @@ function sanitizeStderrText(text: string): string {
 }
 
 function trimStderrTail(text: string): string {
-  return text.length > STDERR_MAX_CHARS ? text.slice(-STDERR_MAX_CHARS) : text;
+  if (text.length <= STDERR_MAX_CHARS) return text;
+  // Cut on a code-point boundary (`truncate-text.ts`'s shared rule) so the
+  // excerpt never starts on half an astral character: a lone surrogate is
+  // valid in a JS string but serializes as U+FFFD in the Pi transcript or a
+  // copied bug report. Text without a surrogate pair at the cut keeps the
+  // plain `slice(-STDERR_MAX_CHARS)` result.
+  const tail = text.slice(safeStart(text, text.length - STDERR_MAX_CHARS));
+  // Defensive: a lone low surrogate that survived sanitization still renders
+  // as U+FFFD at the very start of the diagnostic.
+  return tail.replace(LEADING_LOW_SURROGATE_PATTERN, "");
 }
 
 function formatStderrExcerpt(text: string): string | undefined {
