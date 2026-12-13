@@ -49,7 +49,7 @@ Install into the current project instead of your user Pi settings:
 pi install npm:pi-localgpt -l
 ```
 
-Pin a specific version when you want reproducible installs. Pin a version **published on npm** (`npm view pi-localgpt version` reports `0.10.23`), not the version merged to `main`, which may not be released yet:
+Pin a specific version when you want reproducible installs. The version you pin must be **published on npm** — check the latest with `npm view pi-localgpt version` — not the version merged to `main`, which may not be released yet:
 
 ```bash
 pi install npm:pi-localgpt@0.10.23
