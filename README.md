@@ -49,10 +49,10 @@ Install into the current project instead of your user Pi settings:
 pi install npm:pi-localgpt -l
 ```
 
-Pin a specific version when you want reproducible installs:
+Pin a specific version when you want reproducible installs. The version you pin must be **published on npm** — check the latest with `npm view pi-localgpt version` — not the version merged to `main`, which may not be released yet:
 
 ```bash
-pi install npm:pi-localgpt@0.10.15
+pi install npm:pi-localgpt@0.10.23
 ```
 
 Or install from GitHub:
@@ -96,7 +96,7 @@ If you only need the upstream LocalGPT MCP server (without Pi extension tools, s
 ## Quick start
 
 1. Start `localgpt-gen` interactively (Bevy window opens)
-2. Check relay: `/localgpt:gen-status` or `localgpt_gen_status`. If it is unreachable, keep the interactive Bevy window open, verify `127.0.0.1:9878`, and confirm `localgpt-gen` is on this Pi session's `PATH`.
+2. Check relay: `/localgpt:gen-status` or `localgpt_gen_status`. An unreachable relay prints the captured failure `cause:` followed by the recovery steps: keep the interactive Bevy window open, verify `127.0.0.1:9878`, and confirm `localgpt-gen` is on this Pi session's `PATH`.
 3. Build world: `localgpt_gen_plan_from_roblox_trend` (Roblox trend summary), `localgpt_gen_plan_from_note` (vault memo), or `localgpt_gen_plan` (short text) → `localgpt_gen_blockout` → `localgpt_gen_populate`
 4. Save design: `localgpt_design_log_save`
 
@@ -124,7 +124,7 @@ Roblox trend summaries: [`docs/roblox-trend-prototype.md`](docs/roblox-trend-pro
 
 | Tool | Purpose |
 |---|---|
-| `localgpt_gen_status` | Binary + relay check |
+| `localgpt_gen_status` | Binary + relay check; an unreachable relay prints the captured cause and the recovery steps |
 | `localgpt_gen_call` | Generic tool wrapper |
 
 ### Memory & Design Log
@@ -143,9 +143,9 @@ Roblox trend summaries: [`docs/roblox-trend-prototype.md`](docs/roblox-trend-pro
 | `localgpt_gen_scene` | Scene hierarchy |
 | `localgpt_gen_entity` | Entity details |
 | `localgpt_gen_spawn` / `_batch` | Spawn primitives |
-| `localgpt_gen_modify` / `_delete` | Entity changes |
+| `localgpt_gen_modify` / `_delete` | Modify or delete an entity |
 | `localgpt_gen_camera` / `_light` / `_environment` | Camera & lighting |
-| `localgpt_gen_undo` / `_redo` / `_clear` | History & reset |
+| `localgpt_gen_undo` / `_redo` / `_clear` | Undo/redo edits; clear the scene |
 
 ### Player & NPC
 
@@ -199,7 +199,7 @@ Roblox trend summaries: [`docs/roblox-trend-prototype.md`](docs/roblox-trend-pro
 | `localgpt_gen_blockout` | Apply blockout |
 | `localgpt_gen_modify_blockout` | Edit blockout |
 | `localgpt_gen_populate` | Fill region |
-| `localgpt_gen_set_tier` / `_role` | Entity tier/role |
+| `localgpt_gen_set_tier` / `_role` | Entity placement tier / semantic role |
 | `localgpt_gen_evaluate` | Scene evaluation |
 | `localgpt_gen_refine` | Auto-improvement loop |
 | `localgpt_gen_navmesh` | Walkability grid |
@@ -212,18 +212,37 @@ Roblox trend summaries: [`docs/roblox-trend-prototype.md`](docs/roblox-trend-pro
 | `localgpt_gen_export_screenshot` | Screenshot to file |
 | `localgpt_gen_export_gltf` | Export glTF |
 | `localgpt_gen_export_html` | Export HTML |
-| `localgpt_gen_save` / `_load` | World skills |
+| `localgpt_export_prompt_pack` | Save reusable prompt-pack (description + style + tags) to vault project `prompt-packs/` (local write; no binary needed) |
+| `localgpt_gen_save` / `_load` | Save/load world skills |
+| `localgpt_gen_template` | Load a named world template by id (fantasy-village, horror-house, sci-fi-station, …) |
+| `localgpt_gen_list_templates` | List world templates with metadata, optional tag filter (no binary needed) |
 
 ### Commands
 
 | Command | Purpose |
 |---|---|
-| `/localgpt:gen-status` | Check binary + relay |
+| `/localgpt:status` | Show design-log workspace readiness (direct filesystem; no binary spawn) |
+| `/localgpt:gen-status` | Check `localgpt-gen` binary and relay availability (unreachable relay: cause + recovery steps) |
+| `/localgpt:search` | Search workspace memory via upstream `memory_search` (1-shot MCP) |
+| `/localgpt:get <path> [start] [end]` | Read a line slice from workspace memory via upstream `memory_get` (1-shot MCP) |
+| `/localgpt:remember` | Save durable design-log context via upstream `memory_save` (1-shot MCP) |
 | `/localgpt:plan-from-note <path>` | Plan layout from vault markdown file |
 | `/localgpt:plan-from-roblox-trend <path>` | Plan layout from Roblox trend JSON file |
 | `/localgpt:remember-worldgen` | Save WorldGen design rationale (rationale only; use the tool to attach references) |
 
-Arguments are not required. Details are entered after the command runs.
+`/localgpt:search`, `/localgpt:remember`, and `/localgpt:remember-worldgen` accept inline text. Without inline text, they prompt if Pi has a UI and skip the LocalGPT request otherwise.
+
+`/localgpt:status` is the first release-gate check in [`docs/manual-test-checklist.md`](docs/manual-test-checklist.md).
+
+### Timeouts
+
+A 1-shot MCP call waits on two responses — the `initialize` handshake and the tool request — and each wait gets its own timer, so a timeout below bounds each wait rather than the whole call (a call that stalls on both can take up to about twice the value before it fails). The value is resolved in this order:
+
+1. An explicit per-call `timeoutMs` in milliseconds — accepted by `localgpt_gen_call`, `localgpt_gen_blockout`, `localgpt_gen_refine`, and `localgpt_gen_regenerate`
+2. The `LOCALGPT_GEN_TIMEOUT_MS` environment variable
+3. The built-in default: 30000 ms (30 s)
+
+Invalid env values (`0`, leading zeros such as `030000`, or non-integers) fall back to the 30000 ms default. `timeoutMs` applies to a single call only; the env var applies to every call in the session. If the Bevy relay is slow, raise the value, e.g. `LOCALGPT_GEN_TIMEOUT_MS=120000`.
 
 ## Development
 
