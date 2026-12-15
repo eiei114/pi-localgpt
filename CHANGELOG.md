@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.10.29] - 2026-12-16
 
 ### Added
 
@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- Fail fast when `localgpt-gen` exits before the MCP response: `genMcpOneShot` in `lib/gen-mcp-client.ts` now listens for the child's `exit`/`close` and for `error` on `proc.stdin`, and rejects the pending waiter immediately with the exit code or signal plus the same sanitized stderr excerpt, instead of letting the call run out its 30 s timeout (and turning a closed pipe into an unhandled stream error). `writeRequest`/`writeNotification` refuse to write to a stdin that is no longer writable, so an `EPIPE` surfaces as a normal bridge error. The timeout stays the outer bound, `ABORT_ERROR_MESSAGE` and the abort path are unchanged, and the child is still killed after the single request. `tests/gen-mcp-client.test.mjs` covers early exit, signal exit, close, stdin `EPIPE`, an already closed stdin and a child that answers before exiting (DOT-5390).
 - Refresh the README install pin to the currently published npm version (`pi install npm:pi-localgpt@0.10.23`) and state that the pin must be a published version, not the version merged to `main` (DOT-5183).
 - Keep the bridge stderr excerpt on code-point boundaries: `trimStderrTail` in `lib/gen-mcp-client.ts` now cuts the last `STDERR_MAX_CHARS` (2,000) UTF-16 units at a surrogate-pair boundary through `safeStart`, the new tail-side mirror of `safeEnd` exported from `lib/truncate-text.ts`, and drops a leading lone low surrogate if one survives sanitization. A `localgpt-gen` stderr whose 2,000th character from the end lands inside an emoji (a path with an emoji, a tool's own log line) therefore no longer starts the diagnostic with a lone surrogate that serializes as `U+FFFD` in the Pi transcript or a copied bug report. A tail with no surrogate pair at the cut keeps the exact `slice(-2000)` result, short tails stay byte-identical, and `sanitizeStderrText`/`formatStderrExcerpt`/`errorWithStderr` are otherwise unchanged: ANSI removal, control-character replacement, `\r\n` normalization, the 20-line cap, the ` | ` join, `trim()`, and no `; stderr:` suffix when nothing sanitizable remains. `tests/gen-mcp-client.test.mjs` sweeps the emoji across the cut and covers the no-surrogate, short and unsanitizable tails (DOT-5184).
 - Advertise the real package version in the `localgpt-gen` MCP handshake: `lib/gen-mcp-client.ts` now resolves `clientInfo.version` once per process from the package's own `package.json` (`new URL("../package.json", import.meta.url)`, so a published tarball and a local checkout both work) instead of the stale hard-coded `0.1.0`. An unreadable or unparsable manifest yields `version: "unknown"` without throwing, so a bridge call never fails over its client-info string; `clientInfo.name` (`pi-localgpt`) and `protocolVersion` (`2024-11-05`) are unchanged, and each tool call stays one spawn. `tests/gen-mcp-client.test.mjs` asserts the advertised version for the real package and for injected read/parse failures (DOT-5182).
