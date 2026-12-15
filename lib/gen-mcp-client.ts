@@ -234,6 +234,49 @@ async function genMcpOneShot(
 
   proc.stderr?.on("data", onStderrData);
 
+  /**
+   * A child that exits, or one whose stdin pipe breaks, can never answer the
+   * request already in flight. Record that once and fail every waiter still
+   * parked, so the caller gets the cause in milliseconds instead of waiting
+   * out the full timeout. The message is plain: `errorWithStderr` below adds
+   * the same sanitized stderr excerpt the other bridge errors carry.
+   */
+  let terminalFailure: Error | undefined;
+
+  function failPendingWaiters(message: string): Error {
+    if (terminalFailure) return terminalFailure;
+    const failure = new Error(message);
+    terminalFailure = failure;
+    for (const [, waiter] of pendingWaiters) {
+      waiter.reject(failure);
+    }
+    pendingWaiters.clear();
+    return failure;
+  }
+
+  const onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
+    failPendingWaiters(signal
+      ? `localgpt-gen exited before the MCP response (signal ${signal})`
+      : `localgpt-gen exited before the MCP response (exit code ${code ?? "unknown"})`);
+  };
+
+  const onClose = (code: number | null, signal: NodeJS.Signals | null): void => {
+    failPendingWaiters(signal
+      ? `localgpt-gen closed before the MCP response (signal ${signal})`
+      : `localgpt-gen closed before the MCP response (exit code ${code ?? "unknown"})`);
+  };
+
+  // Without a `error` listener a closed pipe throws the EPIPE out of the
+  // stream instead of surfacing as a bridge error.
+  const onStdinError = (err: Error): void => {
+    failPendingWaiters(`localgpt-gen stdin error: ${err.message}`);
+  };
+
+  proc.once("exit", onExit);
+  proc.once("close", onClose);
+  // A `spawnFn` may hand back a bare write/end object without stream methods.
+  if (typeof proc.stdin?.on === "function") proc.stdin.on("error", onStdinError);
+
   const rl = createInterface({ input: proc.stdout! });
   rl.on("line", (line: string) => {
     const trimmed = line.trim();
@@ -261,21 +304,46 @@ async function genMcpOneShot(
     if (aborted || signal?.aborted) throw new Error(abortMessage(signal));
   }
 
+  /**
+   * Both write paths run this before touching stdin. A child that already
+   * exited or closed its pipe would otherwise turn `write` into an EPIPE
+   * stream error, so it fails as a bridge error instead.
+   */
+  function assertStdinWritable(): void {
+    if (terminalFailure) throw terminalFailure;
+    const stdin = proc.stdin;
+    if (!stdin || stdin.destroyed === true || stdin.writable === false) {
+      throw failPendingWaiters("localgpt-gen stdin is closed");
+    }
+  }
+
+  function writeLine(line: string): void {
+    assertStdinWritable();
+    try {
+      proc.stdin!.write(line);
+    } catch (err) {
+      throw failPendingWaiters(
+        `localgpt-gen stdin error: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
   // Serialize before guarding: `params` may carry a caller `toJSON` that aborts
   // the call, and no request may reach stdin after cancellation.
   function writeRequest(m: string, p: Record<string, unknown>): number {
     const id = nextId;
     const line = JSON.stringify({ jsonrpc: "2.0", id, method: m, params: p }) + "\n";
     assertNotAborted();
+    assertStdinWritable();
     nextId = id + 1;
-    proc.stdin!.write(line);
+    writeLine(line);
     return id;
   }
 
   function writeNotification(m: string, p: Record<string, unknown>): void {
     const line = JSON.stringify({ jsonrpc: "2.0", method: m, params: p }) + "\n";
     assertNotAborted();
-    proc.stdin!.write(line);
+    writeLine(line);
   }
 
   function waitForResponse(targetId: number, ms: number): Promise<JsonRpcResponse> {
@@ -284,6 +352,8 @@ async function genMcpOneShot(
       responsesById.delete(targetId);
       return Promise.resolve(existing);
     }
+
+    if (terminalFailure) return Promise.reject(terminalFailure);
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -322,6 +392,11 @@ async function genMcpOneShot(
 
   function cleanup(pendingFailure?: Error) {
     proc.stderr?.removeListener("data", onStderrData);
+    proc.removeListener("exit", onExit);
+    proc.removeListener("close", onClose);
+    if (typeof proc.stdin?.removeListener === "function") {
+      proc.stdin.removeListener("error", onStdinError);
+    }
     rl.close();
     if (signal && onAbort) signal.removeEventListener("abort", onAbort);
     for (const [, waiter] of pendingWaiters) {

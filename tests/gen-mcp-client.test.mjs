@@ -279,3 +279,194 @@ test("an unsanitizable stderr tail omits the excerpt and the label", async () =>
     },
   );
 });
+
+// ── A child that can never answer ───────────────────────────────────
+
+/** A child that dies (or closes) before it can answer, after `stderrChunks`. */
+const createDoomedChildSpawn = (options = {}) => {
+  const closeOnly = options.closeOnly ?? false;
+  const exitCode = options.exitCode ?? 1;
+  const exitSignal = options.exitSignal ?? null;
+  const delayMs = options.delayMs ?? 0;
+  return {
+    spawnFn: (_command, _args, _opts) => {
+      const child = new EventEmitter();
+      const stdout = new Readable({ read() {} });
+      child.pid = 12345;
+      child.killed = false;
+      child.stdout = stdout;
+      child.stderr = new EventEmitter();
+      child.stdin = {
+        write: (_data, cb) => { cb?.(null); },
+        end: () => {},
+      };
+      child.kill = () => { child.killed = true; };
+      for (const chunk of options.stderrChunks ?? []) {
+        setTimeout(() => child.stderr.emit("data", chunk), 0);
+      }
+      setTimeout(() => {
+        if (closeOnly) child.emit("close", exitCode, exitSignal);
+        else child.emit("exit", exitCode, exitSignal);
+      }, delayMs);
+      return child;
+    },
+  };
+};
+
+/** A child whose stdin pipe breaks with `EPIPE` while a request is in flight. */
+const createEpipeSpawn = (options = {}) => ({
+  spawnFn: (_command, _args, _opts) => {
+    const child = new EventEmitter();
+    const stdout = new Readable({ read() {} });
+    const stdin = new EventEmitter();
+    stdin.write = (_data, cb) => { cb?.(null); };
+    stdin.end = () => {};
+    child.pid = 12345;
+    child.killed = false;
+    child.stdout = stdout;
+    child.stderr = new EventEmitter();
+    child.stdin = stdin;
+    child.kill = () => { child.killed = true; };
+    for (const chunk of options.stderrChunks ?? []) {
+      setTimeout(() => child.stderr.emit("data", chunk), 0);
+    }
+    setTimeout(() => {
+      const err = new Error("write EPIPE");
+      err.code = "EPIPE";
+      stdin.emit("error", err);
+    }, 0);
+    return child;
+  },
+});
+
+/** A child whose stdin is already unwritable when the handshake is written. */
+const createClosedStdinSpawn = (options = {}) => {
+  const writes = [];
+  return {
+    spawnFn: (_command, _args, _opts) => {
+      const child = new EventEmitter();
+      const stdout = new Readable({ read() {} });
+      child.pid = 12345;
+      child.killed = false;
+      child.stdout = stdout;
+      child.stderr = new EventEmitter();
+      child.stdin = {
+        writable: false,
+        destroyed: options.destroyed ?? false,
+        write: (data, cb) => { writes.push(String(data)); cb?.(null); },
+        end: () => {},
+      };
+      child.kill = () => { child.killed = true; };
+      return child;
+    },
+    get writes() { return writes; },
+  };
+};
+
+/** A child that answers both requests, then exits on its own. */
+const createAnswerThenExitSpawn = (options = {}) => ({
+  spawnFn: (_command, _args, _opts) => {
+    const child = new EventEmitter();
+    const stdout = new Readable({ read() {} });
+    child.pid = 12345;
+    child.killed = false;
+    child.stdout = stdout;
+    child.stderr = new EventEmitter();
+    child.stdin = {
+      write: (data, cb) => {
+        const msg = JSON.parse(String(data));
+        if (msg.id !== undefined) {
+          setTimeout(() => {
+            stdout.push(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { ok: true } }) + "\n");
+          }, 5);
+        }
+        cb?.(null);
+      },
+      end: () => {},
+    };
+    child.kill = () => { child.killed = true; };
+    setTimeout(() => child.emit("exit", 0, null), options.exitDelayMs ?? 40);
+    return child;
+  },
+});
+
+test("a child that exits before answering rejects without waiting for the timeout", async () => {
+  const mock = createDoomedChildSpawn({ exitCode: 3, stderrChunks: ["relay unreachable\n"] });
+  const startedAt = Date.now();
+
+  await assert.rejects(
+    genCallTool("play_scene", {}, { spawnFn: mock.spawnFn, timeoutMs: 30_000 }),
+    (err) => {
+      assert.match(err.message, /exited before the MCP response/);
+      assert.match(err.message, /exit code 3/);
+      assert.equal(stderrExcerpt(err.message), "relay unreachable");
+      return true;
+    },
+  );
+
+  const elapsedMs = Date.now() - startedAt;
+  assert.ok(elapsedMs < 1_000, `expected a fast exit failure, took ${elapsedMs}ms`);
+});
+
+test("a child killed by a signal names the signal in the rejection", async () => {
+  await assert.rejects(
+    genListTools({ spawnFn: createDoomedChildSpawn({ exitSignal: "SIGKILL" }).spawnFn, timeoutMs: 30_000 }),
+    (err) => {
+      assert.match(err.message, /exited before the MCP response/);
+      assert.match(err.message, /signal SIGKILL/);
+      assert.doesNotMatch(err.message, /Timed out waiting for MCP response/);
+      return true;
+    },
+  );
+});
+
+test("a child that closes without answering reports the close reason", async () => {
+  const mock = createDoomedChildSpawn({ closeOnly: true, exitCode: 7, stderrChunks: ["no window\n"] });
+
+  await assert.rejects(
+    genListTools({ spawnFn: mock.spawnFn, timeoutMs: 30_000 }),
+    (err) => {
+      assert.match(err.message, /closed before the MCP response/);
+      assert.match(err.message, /exit code 7/);
+      assert.equal(stderrExcerpt(err.message), "no window");
+      return true;
+    },
+  );
+});
+
+test("a stdin EPIPE is a bridge error, not an unhandled stream error", async () => {
+  const mock = createEpipeSpawn({ stderrChunks: ["bevy window closed\n"] });
+
+  await assert.rejects(
+    genListTools({ spawnFn: mock.spawnFn, timeoutMs: 30_000 }),
+    (err) => {
+      assert.match(err.message, /stdin error/);
+      assert.match(err.message, /EPIPE/);
+      assert.equal(stderrExcerpt(err.message), "bevy window closed");
+      assert.doesNotMatch(err.message, /Timed out waiting for MCP response/);
+      return true;
+    },
+  );
+});
+
+test("a write to an already closed stdin fails before touching the pipe", async () => {
+  const mock = createClosedStdinSpawn();
+
+  await assert.rejects(
+    genCallTool("play_scene", {}, { spawnFn: mock.spawnFn, timeoutMs: 30_000 }),
+    (err) => {
+      assert.match(err.message, /stdin is closed/);
+      assert.doesNotMatch(err.message, /Timed out waiting for MCP response/);
+      return true;
+    },
+  );
+  assert.deepEqual(mock.writes, []);
+});
+
+test("a child that answers and then exits still returns its result", async () => {
+  const mock = createAnswerThenExitSpawn();
+
+  const result = await genCallTool("play_scene", {}, { spawnFn: mock.spawnFn, timeoutMs: 5_000 });
+
+  assert.deepEqual(result, { ok: true });
+});
