@@ -6,8 +6,9 @@ the **current unified MCP bridge architecture** (stable since `v0.3.0`); the
 pre-`v0.3.0` direct-filesystem memory access pattern has been removed and is
 not a target for future work.
 
-> **Last refreshed:** 2026-09-29 (DOT-2049) — current release state verified
-> against `package.json`, the npm registry, and the auto-release workflow.
+> **Last refreshed:** 2026-12-16 (DOT-5391) — code-health counts re-counted
+> with `scripts/count-node-test-cases.mjs` and held in place by
+> `tests/roadmap-health-guard.test.mjs`.
 
 > Scope note: this file is a living planning document, not a release contract.
 > Seed items are intentionally small (30–90 minutes each). Promote a seed into
@@ -23,7 +24,7 @@ not a target for future work.
 | Architecture | Unified **1-shot MCP bridge** — each tool spawns `localgpt-gen mcp-server --connect`, sends one request, exits. No persistent process. |
 | Tool surface | **51 curated gen wrappers** (canonical `genToolMeta` count; excludes `localgpt_design_log_*` and legacy `localgpt_memory_save`/`localgpt_memory_log`) + `localgpt_gen_call` + design-log / vault / worldgen helpers |
 | Design log | 4 `localgpt_design_log_*` tools on the bridge (`memory_search`/`_get`/`_save`/`_log`); `localgpt_memory_search`/`_get` read aliases; `localgpt_memory_save`/`_log` write aliases |
-| Code health | `npm run typecheck` clean; **324 `node:test` cases** (323 pass and 1 win32-only skip on Linux CI); strict TypeScript (`ES2022`, `NodeNext`) |
+| Code health | `npm run typecheck` clean; **330 `node:test` cases** (329 pass and 1 win32-only skip on Linux CI); strict TypeScript (`ES2022`, `NodeNext`) |
 | CI/Release | Node 24 on `ci.yml` + `publish.yml` (`actions/checkout@v7`, `setup-node@v7`); auto-release + Trusted Publishing (no `NPM_TOKEN`) |
 | Dependencies | `npm audit` reports **0 vulnerabilities** (dev tree via `@earendil-works/pi-coding-agent`; not shipped to npm consumers) |
 | Skills | `skills/localgpt-gen/SKILL.md` + `skills/localgpt-memory/SKILL.md` |
